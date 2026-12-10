@@ -115,10 +115,13 @@ function renderStackedArea(containerId, projectLegendId, filterPanelId, seriesDa
     const stackedData = stack(tableData);
 
     const yMax = d3.max(stackedData, layer => d3.max(layer, d => d[1])) || 0;
-    y.domain([0, yMax]).nice();
-    yAxis.transition().duration(300).call(d3.axisLeft(y).ticks(6).tickFormat(d => formatBytes(d)));
+    const yTicks = integerByteTicks(yMax, 6);
+    y.domain([0, yTicks.domainMax]);
+    yAxis.transition().duration(300).call(
+      d3.axisLeft(y).tickValues(yTicks.values).tickFormat(yTicks.format)
+    );
     yAxisRight.transition().duration(300).call(
-      d3.axisRight(y).ticks(6).tickFormat(d => formatBytes(d))
+      d3.axisRight(y).tickValues(yTicks.values).tickFormat(yTicks.format)
     );
 
     // Areas
@@ -293,6 +296,23 @@ function renderStackedArea(containerId, projectLegendId, filterPanelId, seriesDa
 
   syncLegend();
   redraw();
+}
+
+// Axis ticks at whole numbers of a single unit, e.g. "6 TB" rather than "6.000 TB".
+// The unit is the largest one in which the maximum is still at least 5, so that
+// there are enough integer ticks to fill the axis.
+function integerByteTicks(maxBytes, count) {
+  const units = ["B", "KB", "MB", "GB", "TB", "PB"];
+  let u = 0;
+  while (u < units.length - 1 && maxBytes / 1000 ** (u + 1) >= 5) u++;
+  const scale = 1000 ** u;
+  const [, niceMax] = d3.nice(0, maxBytes / scale, count);
+  const scaledMax = niceMax > 0 ? niceMax : 1;
+  return {
+    domainMax: scaledMax * scale,
+    values: d3.ticks(0, scaledMax, count).filter(Number.isInteger).map(t => t * scale),
+    format: d => Math.round(d / scale) + " " + units[u],
+  };
 }
 
 function formatBytes(n) {
